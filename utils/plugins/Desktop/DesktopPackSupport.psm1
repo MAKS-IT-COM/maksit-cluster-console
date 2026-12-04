@@ -205,6 +205,72 @@ function Resolve-DesktopPublishDirectory {
     throw "Could not resolve a '$RuntimeIdentifier' publish directory. Run DotNetPublish with runtimeIdentifiers (or set publishDir)."
 }
 
+function Merge-DesktopPublishDirectories {
+    param(
+        [Parameter(Mandatory = $true)]
+        [psobject]$Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]$RuntimeIdentifier,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Destination,
+
+        [Parameter(Mandatory = $false)]
+        [string[]]$ProjectNames = @()
+    )
+
+    $outputs = @(Get-EngineFact -Context $Context -Namespace 'dotnet' -Name 'publishOutputs' -Default @())
+    if ($outputs.Count -eq 0) {
+        throw "Merge-DesktopPublishDirectories requires DotNetPublish publishOutputs."
+    }
+
+    $wanted = @(
+        $ProjectNames |
+            ForEach-Object { [string]$_ } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    )
+
+    $selected = @(
+        $outputs |
+            Where-Object {
+                $rid = [string]$_.runtimeIdentifier
+                if ($rid -ne $RuntimeIdentifier) {
+                    return $false
+                }
+
+                if ($wanted.Count -eq 0) {
+                    return $true
+                }
+
+                $name = [string]$_.projectName
+                return $wanted -contains $name
+            }
+    )
+
+    if ($selected.Count -eq 0) {
+        $hint = if ($wanted.Count -gt 0) { " projects [$($wanted -join ', ')]" } else { '' }
+        throw "No publishOutputs matched runtime '$RuntimeIdentifier'$hint."
+    }
+
+    if (Test-Path -LiteralPath $Destination) {
+        Remove-Item -LiteralPath $Destination -Recurse -Force
+    }
+
+    New-Item -ItemType Directory -Path $Destination | Out-Null
+
+    foreach ($output in $selected) {
+        $source = [string]$output.directory
+        if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+            throw "Publish directory missing for $($output.projectName): $source"
+        }
+
+        Copy-Item -Path (Join-Path $source '*') -Destination $Destination -Recurse -Force
+    }
+
+    return $Destination
+}
+
 function Resolve-DesktopExecutablePath {
     param(
         [Parameter(Mandatory = $true)]
@@ -283,14 +349,77 @@ function New-WixPackageXml {
         [string]$Architecture = 'x64',
 
         [Parameter(Mandatory = $false)]
-        [string]$IconPath
+        [string]$IconPath,
+
+        [Parameter(Mandatory = $false)]
+        [bool]$CreateShortcuts = $true,
+
+        [Parameter(Mandatory = $false)]
+        [string]$ShortcutExecutableName = $null,
+
+        [Parameter(Mandatory = $false)]
+        [string]$StartMenuShortcutName = $null,
+
+        [Parameter(Mandatory = $false)]
+        [bool]$RegisterLogonStartup = $false,
+
+        [Parameter(Mandatory = $false)]
+        $WindowsService = $null,
+
+        [Parameter(Mandatory = $false)]
+        [string]$ConfigureInstallArguments = $null,
+
+        [Parameter(Mandatory = $false)]
+        $BundleVariables = @()
     )
 
     $ns = 'http://wixtoolset.org/schemas/v4/wxs'
+    $utilNs = 'http://wixtoolset.org/schemas/v4/wxs/util'
     $xml = New-Object System.Xml.XmlDocument
     $null = $xml.AppendChild($xml.CreateXmlDeclaration('1.0', 'utf-8', $null))
     $wix = $xml.CreateElement('Wix', $ns)
+    $utilXmlns = $xml.CreateAttribute('xmlns', 'util', 'http://www.w3.org/2000/xmlns/')
+    $utilXmlns.Value = $utilNs
+    $null = $wix.Attributes.Append($utilXmlns)
     $null = $xml.AppendChild($wix)
+
+    $serviceName = $null
+    $serviceDisplayName = $null
+    $serviceDescription = $null
+    $serviceStart = 'auto'
+    if ($null -ne $WindowsService) {
+        $serviceName = [string]$WindowsService.name
+        if ([string]::IsNullOrWhiteSpace($serviceName)) {
+            $serviceName = [string]$WindowsService.Name
+        }
+
+        if ([string]::IsNullOrWhiteSpace($serviceName)) {
+            throw "WindowsInstaller windowsService.name is required when windowsService is set."
+        }
+
+        $serviceDisplayName = [string]$WindowsService.displayName
+        if ([string]::IsNullOrWhiteSpace($serviceDisplayName)) {
+            $serviceDisplayName = [string]$WindowsService.DisplayName
+        }
+
+        if ([string]::IsNullOrWhiteSpace($serviceDisplayName)) {
+            $serviceDisplayName = $AppName
+        }
+
+        $serviceDescription = [string]$WindowsService.description
+        if ([string]::IsNullOrWhiteSpace($serviceDescription)) {
+            $serviceDescription = [string]$WindowsService.Description
+        }
+
+        $startRaw = [string]$WindowsService.start
+        if ([string]::IsNullOrWhiteSpace($startRaw)) {
+            $startRaw = [string]$WindowsService.Start
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($startRaw)) {
+            $serviceStart = $startRaw.Trim().ToLowerInvariant()
+        }
+    }
 
     $scope = if ($InstallScope -eq 'perMachine') { 'perMachine' } else { 'perUser' }
     $package = $xml.CreateElement('Package', $ns)
@@ -310,6 +439,36 @@ function New-WixPackageXml {
     $null = $major.SetAttribute('AllowSameVersionUpgrades', 'yes')
     $null = $package.AppendChild($major)
 
+    # ServiceControl alone does not stop the tray companion; leftover processes
+    # lock Program Files binaries and fail MajorUpgrade with 0x80070643 (~30s).
+    $closeTargets = [System.Collections.Generic.List[string]]::new()
+    $mainExeName = [System.IO.Path]::GetFileName($ExecutablePath)
+    if (-not [string]::IsNullOrWhiteSpace($mainExeName)) {
+        $closeTargets.Add($mainExeName)
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($ShortcutExecutableName)) {
+        $shortcutExeName = [System.IO.Path]::GetFileName($ShortcutExecutableName.Trim())
+        if (-not [string]::IsNullOrWhiteSpace($shortcutExeName) -and
+            -not [string]::Equals($shortcutExeName, $mainExeName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $closeTargets.Add($shortcutExeName)
+        }
+    }
+
+    $closeIndex = 0
+    foreach ($target in $closeTargets) {
+        $closeIndex++
+        $close = $xml.CreateElement('util', 'CloseApplication', $utilNs)
+        $null = $close.SetAttribute('Id', "CloseApp$closeIndex")
+        $null = $close.SetAttribute('Target', $target)
+        $null = $close.SetAttribute('CloseMessage', 'yes')
+        $null = $close.SetAttribute('ElevatedCloseMessage', 'yes')
+        $null = $close.SetAttribute('RebootPrompt', 'no')
+        $null = $close.SetAttribute('Timeout', '5')
+        $null = $close.SetAttribute('TerminateProcess', '2000')
+        $null = $package.AppendChild($close)
+    }
+
     $media = $xml.CreateElement('MediaTemplate', $ns)
     $null = $media.SetAttribute('EmbedCab', 'yes')
     $null = $package.AppendChild($media)
@@ -325,35 +484,72 @@ function New-WixPackageXml {
         $null = $package.AppendChild($prop)
     }
 
-    $desktopProp = $xml.CreateElement('Property', $ns)
-    $null = $desktopProp.SetAttribute('Id', 'INSTALLDESKTOPSHORTCUT')
-    $null = $desktopProp.SetAttribute('Value', '0')
-    $null = $desktopProp.SetAttribute('Secure', 'yes')
-    $null = $package.AppendChild($desktopProp)
+    foreach ($item in @($BundleVariables)) {
+        if ($null -eq $item) {
+            continue
+        }
 
-    # Present when a previous install wrote the desktop shortcut marker.
-    # Burn also searches HKCU as the user and passes DESKTOPSHORTCUTFOUND,
-    # because a per-machine execute sequence runs as SYSTEM.
-    $foundProp = $xml.CreateElement('Property', $ns)
-    $null = $foundProp.SetAttribute('Id', 'DESKTOPSHORTCUTFOUND')
-    $null = $foundProp.SetAttribute('Secure', 'yes')
-    $foundSearch = $xml.CreateElement('RegistrySearch', $ns)
-    $null = $foundSearch.SetAttribute('Id', 'DesktopShortcutFoundSearch')
-    $null = $foundSearch.SetAttribute('Root', 'HKCU')
-    $null = $foundSearch.SetAttribute('Key', "Software\$Manufacturer\$AppName")
-    $null = $foundSearch.SetAttribute('Name', 'desktop')
-    $null = $foundSearch.SetAttribute('Type', 'raw')
-    $null = $foundProp.AppendChild($foundSearch)
-    $null = $package.AppendChild($foundProp)
+        $varName = [string]$item.name
+        if ([string]::IsNullOrWhiteSpace($varName)) {
+            $varName = [string]$item.Name
+        }
 
-    # Checkbox off on reinstall must not drop an icon that is already there.
-    # Major upgrade removes the previous shortcut; this installs that one again.
-    $keepShortcut = $xml.CreateElement('SetProperty', $ns)
-    $null = $keepShortcut.SetAttribute('Id', 'INSTALLDESKTOPSHORTCUT')
-    $null = $keepShortcut.SetAttribute('Value', '1')
-    $null = $keepShortcut.SetAttribute('Before', 'CostFinalize')
-    $null = $keepShortcut.SetAttribute('Condition', 'DESKTOPSHORTCUTFOUND = "1"')
-    $null = $package.AppendChild($keepShortcut)
+        $msiProp = [string]$item.msiProperty
+        if ([string]::IsNullOrWhiteSpace($msiProp)) {
+            $msiProp = [string]$item.MsiProperty
+        }
+
+        if ([string]::IsNullOrWhiteSpace($msiProp)) {
+            $msiProp = $varName.ToUpperInvariant()
+        }
+
+        if ([string]::IsNullOrWhiteSpace($msiProp)) {
+            continue
+        }
+
+        $varValue = [string]$item.value
+        if ($null -eq $item.value -and $null -ne $item.Value) {
+            $varValue = [string]$item.Value
+        }
+
+        $prop = $xml.CreateElement('Property', $ns)
+        $null = $prop.SetAttribute('Id', $msiProp)
+        $null = $prop.SetAttribute('Value', $varValue)
+        $null = $prop.SetAttribute('Secure', 'yes')
+        $null = $package.AppendChild($prop)
+    }
+
+    if ($CreateShortcuts) {
+        $desktopProp = $xml.CreateElement('Property', $ns)
+        $null = $desktopProp.SetAttribute('Id', 'INSTALLDESKTOPSHORTCUT')
+        $null = $desktopProp.SetAttribute('Value', '0')
+        $null = $desktopProp.SetAttribute('Secure', 'yes')
+        $null = $package.AppendChild($desktopProp)
+
+        # Present when a previous install wrote the desktop shortcut marker.
+        # Burn also searches HKCU as the user and passes DESKTOPSHORTCUTFOUND,
+        # because a per-machine execute sequence runs as SYSTEM.
+        $foundProp = $xml.CreateElement('Property', $ns)
+        $null = $foundProp.SetAttribute('Id', 'DESKTOPSHORTCUTFOUND')
+        $null = $foundProp.SetAttribute('Secure', 'yes')
+        $foundSearch = $xml.CreateElement('RegistrySearch', $ns)
+        $null = $foundSearch.SetAttribute('Id', 'DesktopShortcutFoundSearch')
+        $null = $foundSearch.SetAttribute('Root', 'HKCU')
+        $null = $foundSearch.SetAttribute('Key', "Software\$Manufacturer\$AppName")
+        $null = $foundSearch.SetAttribute('Name', 'desktop')
+        $null = $foundSearch.SetAttribute('Type', 'raw')
+        $null = $foundProp.AppendChild($foundSearch)
+        $null = $package.AppendChild($foundProp)
+
+        # Checkbox off on reinstall must not drop an icon that is already there.
+        # Major upgrade removes the previous shortcut; this installs that one again.
+        $keepShortcut = $xml.CreateElement('SetProperty', $ns)
+        $null = $keepShortcut.SetAttribute('Id', 'INSTALLDESKTOPSHORTCUT')
+        $null = $keepShortcut.SetAttribute('Value', '1')
+        $null = $keepShortcut.SetAttribute('Before', 'CostFinalize')
+        $null = $keepShortcut.SetAttribute('Condition', 'DESKTOPSHORTCUTFOUND = "1"')
+        $null = $package.AppendChild($keepShortcut)
+    }
 
     $productFolder = Get-DesktopInstallFolderName `
         -AppName $AppName `
@@ -384,25 +580,29 @@ function New-WixPackageXml {
     $null = $installFolder.SetAttribute('Name', $productFolder)
     $null = $installParent.AppendChild($installFolder)
 
-    $stdMenu = $xml.CreateElement('StandardDirectory', $ns)
-    $null = $stdMenu.SetAttribute('Id', 'ProgramMenuFolder')
-    $null = $package.AppendChild($stdMenu)
-    $menuDir = $xml.CreateElement('Directory', $ns)
-    $null = $menuDir.SetAttribute('Id', 'AppShortcutFolder')
-    $menuName = if ([string]::IsNullOrWhiteSpace($Manufacturer)) { $productFolder } else { $Manufacturer }
-    $null = $menuDir.SetAttribute('Name', $menuName)
-    $null = $stdMenu.AppendChild($menuDir)
+    if ($CreateShortcuts) {
+        $stdMenu = $xml.CreateElement('StandardDirectory', $ns)
+        $null = $stdMenu.SetAttribute('Id', 'ProgramMenuFolder')
+        $null = $package.AppendChild($stdMenu)
+        $menuDir = $xml.CreateElement('Directory', $ns)
+        $null = $menuDir.SetAttribute('Id', 'AppShortcutFolder')
+        $menuName = if ([string]::IsNullOrWhiteSpace($Manufacturer)) { $productFolder } else { $Manufacturer }
+        $null = $menuDir.SetAttribute('Name', $menuName)
+        $null = $stdMenu.AppendChild($menuDir)
 
-    $stdDesktop = $xml.CreateElement('StandardDirectory', $ns)
-    $null = $stdDesktop.SetAttribute('Id', 'DesktopFolder')
-    $null = $package.AppendChild($stdDesktop)
+        $stdDesktop = $xml.CreateElement('StandardDirectory', $ns)
+        $null = $stdDesktop.SetAttribute('Id', 'DesktopFolder')
+        $null = $package.AppendChild($stdDesktop)
+    }
 
     $dirNodes = @{
         '' = $installFolder
     }
     $componentIds = [System.Collections.Generic.List[string]]::new()
+    $exeFileId = $null
 
     $publishRoot = [System.IO.Path]::GetFullPath($PublishDirectory)
+    $exeFullPath = [System.IO.Path]::GetFullPath($ExecutablePath)
     $files = @(Get-ChildItem -LiteralPath $publishRoot -Recurse -File)
     if ($files.Count -eq 0) {
         throw "WindowsInstaller found no files to harvest in: $publishRoot"
@@ -442,24 +642,149 @@ function New-WixPackageXml {
             'Guid',
             (Get-WixFileComponentGuid -UpgradeCode $UpgradeCode -RelativePath $relative).ToString('D'))
         $componentIds.Add($componentId)
+        $fileId = ConvertTo-WixIdentifier -Value $relative -Prefix 'f'
         $fileNode = $xml.CreateElement('File', $ns)
-        $null = $fileNode.SetAttribute('Id', (ConvertTo-WixIdentifier -Value $relative -Prefix 'f'))
+        $null = $fileNode.SetAttribute('Id', $fileId)
         $null = $fileNode.SetAttribute('Source', $file.FullName)
         $null = $fileNode.SetAttribute('Name', $file.Name)
         $null = $fileNode.SetAttribute('KeyPath', 'yes')
         $null = $component.AppendChild($fileNode)
+
+        if ([string]::Equals($file.FullName, $exeFullPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $exeFileId = $fileId
+            if (-not [string]::IsNullOrWhiteSpace($serviceName)) {
+                $serviceInstall = $xml.CreateElement('ServiceInstall', $ns)
+                $null = $serviceInstall.SetAttribute('Id', 'WindowsServiceInstall')
+                $null = $serviceInstall.SetAttribute('Name', $serviceName)
+                $null = $serviceInstall.SetAttribute('DisplayName', $serviceDisplayName)
+                if (-not [string]::IsNullOrWhiteSpace($serviceDescription)) {
+                    $null = $serviceInstall.SetAttribute('Description', $serviceDescription)
+                }
+
+                $null = $serviceInstall.SetAttribute('Type', 'ownProcess')
+                $null = $serviceInstall.SetAttribute('Start', $serviceStart)
+                $null = $serviceInstall.SetAttribute('ErrorControl', 'normal')
+                $null = $serviceInstall.SetAttribute('Vital', 'yes')
+                $null = $component.AppendChild($serviceInstall)
+
+                $serviceControl = $xml.CreateElement('ServiceControl', $ns)
+                $null = $serviceControl.SetAttribute('Id', 'WindowsServiceControl')
+                $null = $serviceControl.SetAttribute('Name', $serviceName)
+                $null = $serviceControl.SetAttribute('Start', 'install')
+                $null = $serviceControl.SetAttribute('Stop', 'both')
+                $null = $serviceControl.SetAttribute('Remove', 'uninstall')
+                $null = $serviceControl.SetAttribute('Wait', 'yes')
+                $null = $component.AppendChild($serviceControl)
+            }
+        }
+
         $null = $parent.AppendChild($component)
     }
 
+    if (-not [string]::IsNullOrWhiteSpace($ConfigureInstallArguments)) {
+        if ([string]::IsNullOrWhiteSpace($exeFileId)) {
+            throw "WindowsInstaller configureInstallArguments requires the main executable in the publish directory."
+        }
+
+        $setData = $xml.CreateElement('CustomAction', $ns)
+        $null = $setData.SetAttribute('Id', 'SetConfigureInstallData')
+        $null = $setData.SetAttribute('Property', 'ConfigureInstall')
+        $null = $setData.SetAttribute('Value', $ConfigureInstallArguments)
+        $null = $package.AppendChild($setData)
+
+        $configure = $xml.CreateElement('CustomAction', $ns)
+        $null = $configure.SetAttribute('Id', 'ConfigureInstall')
+        $null = $configure.SetAttribute('FileRef', $exeFileId)
+        $null = $configure.SetAttribute('ExeCommand', '[ConfigureInstall]')
+        $null = $configure.SetAttribute('Execute', 'deferred')
+        $null = $configure.SetAttribute('Impersonate', 'no')
+        $null = $configure.SetAttribute('Return', 'check')
+        $null = $package.AppendChild($configure)
+
+        $seq = $xml.CreateElement('InstallExecuteSequence', $ns)
+        $setCustom = $xml.CreateElement('Custom', $ns)
+        $null = $setCustom.SetAttribute('Action', 'SetConfigureInstallData')
+        $null = $setCustom.SetAttribute('After', 'InstallFiles')
+        $null = $setCustom.SetAttribute('Condition', 'NOT REMOVE')
+        $null = $seq.AppendChild($setCustom)
+
+        $runCustom = $xml.CreateElement('Custom', $ns)
+        $null = $runCustom.SetAttribute('Action', 'ConfigureInstall')
+        if (-not [string]::IsNullOrWhiteSpace($serviceName)) {
+            # Write ProgramData overlay before the service starts.
+            $null = $runCustom.SetAttribute('Before', 'StartServices')
+        }
+        else {
+            $null = $runCustom.SetAttribute('After', 'SetConfigureInstallData')
+        }
+
+        $null = $runCustom.SetAttribute('Condition', 'NOT REMOVE')
+        $null = $seq.AppendChild($runCustom)
+        $null = $package.AppendChild($seq)
+    }
+
     $exeName = [System.IO.Path]::GetFileName($ExecutablePath)
+    $shortcutTargetName = if (-not [string]::IsNullOrWhiteSpace($ShortcutExecutableName)) {
+        [System.IO.Path]::GetFileName($ShortcutExecutableName.Trim())
+    }
+    else {
+        $exeName
+    }
+
+    $shortcutDisplayName = if (-not [string]::IsNullOrWhiteSpace($StartMenuShortcutName)) {
+        $StartMenuShortcutName.Trim()
+    }
+    else {
+        $productFolder
+    }
+
+    $shortcutTargetPath = Join-Path $PublishDirectory $shortcutTargetName
+    if (($CreateShortcuts -or $RegisterLogonStartup) -and -not (Test-Path -LiteralPath $shortcutTargetPath -PathType Leaf)) {
+        throw "WindowsInstaller shortcut/startup target not found in publish directory: $shortcutTargetName"
+    }
+
+    if (-not $CreateShortcuts) {
+        $feature = $xml.CreateElement('Feature', $ns)
+        $null = $feature.SetAttribute('Id', 'Main')
+        $null = $feature.SetAttribute('Title', $AppName)
+        $null = $feature.SetAttribute('Level', '1')
+        foreach ($id in $componentIds) {
+            $cref = $xml.CreateElement('ComponentRef', $ns)
+            $null = $cref.SetAttribute('Id', $id)
+            $null = $feature.AppendChild($cref)
+        }
+
+        if ($RegisterLogonStartup) {
+            $startup = $xml.CreateElement('Component', $ns)
+            $null = $startup.SetAttribute('Id', 'LogonStartup')
+            $null = $startup.SetAttribute('Directory', 'INSTALLFOLDER')
+            $null = $startup.SetAttribute('Guid', '*')
+            $run = $xml.CreateElement('RegistryValue', $ns)
+            $null = $run.SetAttribute('Root', 'HKCU')
+            $null = $run.SetAttribute('Key', 'Software\Microsoft\Windows\CurrentVersion\Run')
+            $null = $run.SetAttribute('Name', $shortcutDisplayName)
+            $null = $run.SetAttribute('Type', 'string')
+            $null = $run.SetAttribute('Value', "`"[INSTALLFOLDER]$shortcutTargetName`"")
+            $null = $run.SetAttribute('KeyPath', 'yes')
+            $null = $startup.AppendChild($run)
+            $null = $package.AppendChild($startup)
+            $refStartup = $xml.CreateElement('ComponentRef', $ns)
+            $null = $refStartup.SetAttribute('Id', 'LogonStartup')
+            $null = $feature.AppendChild($refStartup)
+        }
+
+        $null = $package.AppendChild($feature)
+        return $xml
+    }
+
     $shortcut = $xml.CreateElement('Component', $ns)
     $null = $shortcut.SetAttribute('Id', 'StartMenuShortcut')
     $null = $shortcut.SetAttribute('Directory', 'AppShortcutFolder')
     $null = $shortcut.SetAttribute('Guid', '*')
     $shortcutNode = $xml.CreateElement('Shortcut', $ns)
     $null = $shortcutNode.SetAttribute('Id', 'AppStartMenuShortcut')
-    $null = $shortcutNode.SetAttribute('Name', $productFolder)
-    $null = $shortcutNode.SetAttribute('Target', "[INSTALLFOLDER]$exeName")
+    $null = $shortcutNode.SetAttribute('Name', $shortcutDisplayName)
+    $null = $shortcutNode.SetAttribute('Target', "[INSTALLFOLDER]$shortcutTargetName")
     $null = $shortcutNode.SetAttribute('WorkingDirectory', 'INSTALLFOLDER')
     if (-not [string]::IsNullOrWhiteSpace($IconPath) -and (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
         $null = $shortcutNode.SetAttribute('Icon', 'AppIcon')
@@ -478,6 +803,16 @@ function New-WixPackageXml {
     $null = $reg.SetAttribute('Value', '1')
     $null = $reg.SetAttribute('KeyPath', 'yes')
     $null = $shortcut.AppendChild($reg)
+    if ($RegisterLogonStartup) {
+        $run = $xml.CreateElement('RegistryValue', $ns)
+        $null = $run.SetAttribute('Root', 'HKCU')
+        $null = $run.SetAttribute('Key', 'Software\Microsoft\Windows\CurrentVersion\Run')
+        $null = $run.SetAttribute('Name', $shortcutDisplayName)
+        $null = $run.SetAttribute('Type', 'string')
+        $null = $run.SetAttribute('Value', "`"[INSTALLFOLDER]$shortcutTargetName`"")
+        $null = $shortcut.AppendChild($run)
+    }
+
     $null = $package.AppendChild($shortcut)
 
     $desktop = $xml.CreateElement('Component', $ns)
@@ -488,8 +823,8 @@ function New-WixPackageXml {
     $null = $desktop.SetAttribute('Condition', 'INSTALLDESKTOPSHORTCUT = 1')
     $desktopShortcut = $xml.CreateElement('Shortcut', $ns)
     $null = $desktopShortcut.SetAttribute('Id', 'AppDesktopShortcut')
-    $null = $desktopShortcut.SetAttribute('Name', $productFolder)
-    $null = $desktopShortcut.SetAttribute('Target', "[INSTALLFOLDER]$exeName")
+    $null = $desktopShortcut.SetAttribute('Name', $shortcutDisplayName)
+    $null = $desktopShortcut.SetAttribute('Target', "[INSTALLFOLDER]$shortcutTargetName")
     $null = $desktopShortcut.SetAttribute('WorkingDirectory', 'INSTALLFOLDER')
     if (-not [string]::IsNullOrWhiteSpace($IconPath) -and (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
         $null = $desktopShortcut.SetAttribute('Icon', 'AppIcon')
@@ -499,7 +834,11 @@ function New-WixPackageXml {
     # Same file name is replaced. A second ".lnk" (and the "(2)" copy) is removed
     # before CreateShortcuts so a checked box does not leave two desktop icons.
     $cleanupNames = [System.Collections.Generic.List[string]]::new()
-    $cleanupNames.Add($productFolder)
+    $cleanupNames.Add($shortcutDisplayName)
+    if (-not $cleanupNames.Contains($productFolder)) {
+        $cleanupNames.Add($productFolder)
+    }
+
     if (-not $cleanupNames.Contains($AppName)) {
         $cleanupNames.Add($AppName)
     }
@@ -1286,7 +1625,13 @@ function New-WixBundleXml {
         [string]$InstallFolderName,
 
         [Parameter(Mandatory = $false)]
-        [string]$Architecture = 'x64'
+        [string]$Architecture = 'x64',
+
+        [Parameter(Mandatory = $false)]
+        [bool]$CreateShortcuts = $true,
+
+        [Parameter(Mandatory = $false)]
+        $BundleVariables = @()
     )
 
     $escapedName = [System.Security.SecurityElement]::Escape($AppName)
@@ -1339,24 +1684,80 @@ function New-WixBundleXml {
     $escapedFolder = [System.Security.SecurityElement]::Escape($folderPath)
     $escapedShortcutKey = [System.Security.SecurityElement]::Escape("Software\$Manufacturer\$AppName")
 
+    $variableLines = [System.Collections.Generic.List[string]]::new()
+    $variableLines.Add("    <Variable Name=`"InstallFolder`" Type=`"formatted`" Value=`"$escapedFolder`" bal:Overridable=`"yes`" />")
+    $msiPropertyLines = [System.Collections.Generic.List[string]]::new()
+    $msiPropertyLines.Add('        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />')
+
+    if ($CreateShortcuts) {
+        $variableLines.Add('    <Variable Name="InstallDesktopShortcut" Type="numeric" Value="0" bal:Overridable="yes" />')
+        $variableLines.Add('    <Variable Name="DesktopShortcutFound" Type="string" Value="" bal:Overridable="yes" />')
+        $variableLines.Add("    <util:RegistrySearch Id=`"DesktopShortcutFoundSearch`" Variable=`"DesktopShortcutFound`" Root=`"HKCU`" Key=`"$escapedShortcutKey`" Value=`"desktop`" Result=`"exists`" />")
+        $msiPropertyLines.Add('        <MsiProperty Name="INSTALLDESKTOPSHORTCUT" Value="[InstallDesktopShortcut]" />')
+        $msiPropertyLines.Add('        <MsiProperty Name="DESKTOPSHORTCUTFOUND" Value="[DesktopShortcutFound]" />')
+    }
+
+    foreach ($item in @($BundleVariables)) {
+        if ($null -eq $item) {
+            continue
+        }
+
+        $varName = [string]$item.name
+        if ([string]::IsNullOrWhiteSpace($varName)) {
+            $varName = [string]$item.Name
+        }
+
+        if ([string]::IsNullOrWhiteSpace($varName)) {
+            throw "WindowsInstaller bundleVariables entries require name."
+        }
+
+        $varType = [string]$item.type
+        if ([string]::IsNullOrWhiteSpace($varType)) {
+            $varType = [string]$item.Type
+        }
+
+        if ([string]::IsNullOrWhiteSpace($varType)) {
+            $varType = 'string'
+        }
+
+        $varValue = [string]$item.value
+        if ($null -eq $item.value -and $null -ne $item.Value) {
+            $varValue = [string]$item.Value
+        }
+
+        $msiProp = [string]$item.msiProperty
+        if ([string]::IsNullOrWhiteSpace($msiProp)) {
+            $msiProp = [string]$item.MsiProperty
+        }
+
+        if ([string]::IsNullOrWhiteSpace($msiProp)) {
+            $msiProp = $varName.ToUpperInvariant()
+        }
+
+        $escapedVarName = [System.Security.SecurityElement]::Escape($varName)
+        $escapedVarType = [System.Security.SecurityElement]::Escape($varType)
+        $escapedVarValue = [System.Security.SecurityElement]::Escape($varValue)
+        $escapedMsiProp = [System.Security.SecurityElement]::Escape($msiProp)
+        $variableLines.Add("    <Variable Name=`"$escapedVarName`" Type=`"$escapedVarType`" Value=`"$escapedVarValue`" bal:Overridable=`"yes`" />")
+        $msiPropertyLines.Add("        <MsiProperty Name=`"$escapedMsiProp`" Value=`"[$escapedVarName]`" />")
+    }
+
+    $variablesXml = ($variableLines -join "`r`n")
+    $msiPropertiesXml = ($msiPropertyLines -join "`r`n")
+
     # WiX v7 Bundle has no Scope attribute (WIX0004). MSI Package/@Scope plus
     # InstallFolder tokens decide per-machine vs per-user; Burn infers bundle scope.
     return @"
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Bundle Name="$escapedName" Manufacturer="$escapedMfr" Version="$ProductVersion" UpgradeCode="$($bundleUpgrade.ToString('D'))"$iconAttr>
-    <Variable Name="InstallFolder" Type="formatted" Value="$escapedFolder" bal:Overridable="yes" />
-    <Variable Name="InstallDesktopShortcut" Type="numeric" Value="0" bal:Overridable="yes" />
-    <Variable Name="DesktopShortcutFound" Type="string" Value="" bal:Overridable="yes" />
-    <util:RegistrySearch Id="DesktopShortcutFoundSearch" Variable="DesktopShortcutFound" Root="HKCU" Key="$escapedShortcutKey" Value="desktop" Result="exists" />
+$variablesXml
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="$theme" LicenseUrl=""$logoAttrs />
     </BootstrapperApplication>
     <Chain>
       <MsiPackage SourceFile="$escapedMsi" Compressed="yes" Vital="yes">
-        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
-        <MsiProperty Name="INSTALLDESKTOPSHORTCUT" Value="[InstallDesktopShortcut]" />
-        <MsiProperty Name="DESKTOPSHORTCUTFOUND" Value="[DesktopShortcutFound]" />
+$msiPropertiesXml
       </MsiPackage>
     </Chain>
   </Bundle>
@@ -1550,6 +1951,7 @@ Export-ModuleMember -Function `
     Get-WixPerMachineProgramFilesFolderId, `
     Get-PluginPropertyValue, `
     Resolve-DesktopPublishDirectory, `
+    Merge-DesktopPublishDirectories, `
     Resolve-DesktopExecutablePath, `
     Get-WixFileComponentGuid, `
     Assert-DesktopPublishFiles, `
