@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-05
+
+### Changed
+
+- Bump Avalonia and Microsoft.Extensions to match Core.UI 0.1.3; desktop pack release.
+
+
 ## [0.9.4] - 2026-12-05
 
 ### Changed
@@ -342,5 +349,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Helm releases, Dapr CRDs, Applications view, force-delete, volume file browse, resource-limit patches, and a read-only local Ollama **Chat** tab.
 
 See [README.md](README.md) for the full feature list.
+
 
 
