@@ -1,6 +1,10 @@
+using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using MaksIT.ClusterConsole.Shared;
 using MaksIT.ClusterConsole.UI.Controls;
@@ -10,6 +14,8 @@ using MaksIT.ClusterConsole.UI.ViewModels.Shell;
 namespace MaksIT.ClusterConsole.UI.Services;
 
 internal sealed class ScreenSaverController : IDisposable {
+  private static readonly Cursor HiddenCursor = CreateHiddenCursor();
+
   private readonly Window _window;
   private readonly MainViewModel _viewModel;
   private readonly ConfigurationFileService _configuration;
@@ -17,6 +23,7 @@ internal sealed class ScreenSaverController : IDisposable {
   private readonly DispatcherTimer _idleTimer;
   private bool _attached;
   private bool _active;
+  private long _ignorePointerUntilTick;
 
   public ScreenSaverController(
     Window window,
@@ -54,7 +61,7 @@ internal sealed class ScreenSaverController : IDisposable {
     _attached = false;
     _idleTimer.Stop();
     _overlay.Stop();
-    _window.ClearValue(InputElement.CursorProperty);
+    ClearHiddenCursor();
     _window.PropertyChanged -= OnWindowPropertyChanged;
     _window.RemoveHandler(InputElement.PointerMovedEvent, OnPointerActivity);
     _window.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
@@ -105,6 +112,9 @@ internal sealed class ScreenSaverController : IDisposable {
       return;
 
     if (_active) {
+      if (Environment.TickCount64 < _ignorePointerUntilTick)
+        return;
+
       Dismiss();
       e.Handled = true;
 
@@ -155,7 +165,11 @@ internal sealed class ScreenSaverController : IDisposable {
 
     _active = true;
     _overlay.Start();
-    _window.Cursor = new Cursor(StandardCursorType.None);
+    ApplyHiddenCursor();
+
+    // Linux applies Cursor only after a move; the warp below synthesizes one.
+    _ignorePointerUntilTick = Environment.TickCount64 + 250;
+    LinuxPointerNudge.TryNudgeOnePixel();
   }
 
   private void Dismiss() {
@@ -163,8 +177,37 @@ internal sealed class ScreenSaverController : IDisposable {
       return;
 
     _active = false;
+    _ignorePointerUntilTick = 0;
     _overlay.Stop();
-    _window.ClearValue(InputElement.CursorProperty);
+    ClearHiddenCursor();
     RestartIdleIfNeeded();
+  }
+
+  private void ApplyHiddenCursor() {
+    _window.Cursor = HiddenCursor;
+    _overlay.Cursor = HiddenCursor;
+  }
+
+  private void ClearHiddenCursor() {
+    _window.ClearValue(InputElement.CursorProperty);
+    _overlay.ClearValue(InputElement.CursorProperty);
+  }
+
+  private static Cursor CreateHiddenCursor() {
+    try {
+      var bitmap = new WriteableBitmap(
+        new PixelSize(1, 1),
+        new Vector(96, 96),
+        PixelFormat.Rgba8888,
+        AlphaFormat.Unpremul);
+
+      using (var frame = bitmap.Lock())
+        Marshal.WriteInt32(frame.Address, 0x01000000);
+
+      return new Cursor(bitmap, new PixelPoint(0, 0));
+    }
+    catch {
+      return new Cursor(StandardCursorType.None);
+    }
   }
 }
