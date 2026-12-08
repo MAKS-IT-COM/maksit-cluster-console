@@ -2,6 +2,23 @@
   "$schema": "https://json-schema.org/draft-07/schema",
   "title": "MaksIT.ClusterConsole Release Script Settings",
   "description": "Community desktop pipeline. GitHub assets are siblings: portable zip, Windows setup exe, Flatpak. The zip never contains the installer or Flatpak.",
+  "secretProviders": {
+    "secretScope": {
+      "organization": "MAKS-IT-COM",
+      "sharedApplication": "Shared",
+      "application": "maksit-cluster-console"
+    },
+    "providers": {
+      "Vault": {
+        "url": "http://172.16.0.14",
+        "apiKeyEnv": "MAKSIT_VAULT"
+      },
+      "EnvVars": {
+        "sharedEnv": "RepoUtilsSecretsShared",
+        "overlayEnv": "RepoUtilsSecrets"
+      }
+    }
+  },
   "plugins": [
     {
       "name": "DotNetReleaseVersion",
@@ -132,6 +149,7 @@
     },
     {
       "name": "GitHub",
+      "secretProvider": "EnvVars",
       "githubSecret": "GitClone",
       "stageLabel": "release",
       "enabled": true,
@@ -154,12 +172,7 @@
         "*.msix"
       ]
     }
-  ],
-  "repoUtilsSecretsShared": "RepoUtilsSecretsShared",
-  "repoUtilsSecrets": "RepoUtilsSecrets",
-  "vaultRepoUtilsApplication": "Shared"
+  ]
 }
-
-
 
 
