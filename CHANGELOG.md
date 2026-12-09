@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-09
+
+### Changed
+
+- Single version carrier layout; strip secondary Version stamps and keep Chart/.env placeholders.
+
+
 ## [0.9.7] - 2026-12-08
 
 ### Changed
@@ -363,6 +370,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Helm releases, Dapr CRDs, Applications view, force-delete, volume file browse, resource-limit patches, and a read-only local Ollama **Chat** tab.
 
 See [README.md](README.md) for the full feature list.
+
 
 
 
