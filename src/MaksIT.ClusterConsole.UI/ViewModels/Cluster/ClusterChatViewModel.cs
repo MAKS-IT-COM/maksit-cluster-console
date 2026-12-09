@@ -214,7 +214,8 @@ public partial class ClusterChatViewModel : ObservableObject {
         token,
         agent,
         agent ? ConfirmToolAsync : null,
-        ai.TimeoutSeconds);
+        ai.TimeoutSeconds,
+        ai.ProxyGroup);
 
       if (!result.IsSuccess) {
         var error = string.Join("; ", result.Messages);

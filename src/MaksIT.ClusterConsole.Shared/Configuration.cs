@@ -36,6 +36,11 @@ public sealed class Configuration {
     set => Ai.Endpoint = value;
   }
 
+  public string OllamaProxyGroup {
+    get => Ai.ProxyGroup;
+    set => Ai.ProxyGroup = value;
+  }
+
   public string OllamaModel {
     get => Ai.Model;
     set => Ai.Model = value;

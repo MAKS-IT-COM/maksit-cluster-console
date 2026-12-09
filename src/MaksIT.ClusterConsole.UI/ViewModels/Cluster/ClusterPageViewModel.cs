@@ -1593,7 +1593,13 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
     if (cfg.Ai.Enabled) {
       var plan = DrainPlan.Format(preview.Value.Nodes);
       _ = dialog.LoadAdviceAsync(ct =>
-        _chat.AssessDrainAsync(cfg.Ai.Endpoint, cfg.Ai.Model, plan, ct, cfg.Ai.TimeoutSeconds));
+        _chat.AssessDrainAsync(
+          cfg.Ai.Endpoint,
+          cfg.Ai.Model,
+          plan,
+          ct,
+          cfg.Ai.TimeoutSeconds,
+          cfg.Ai.ProxyGroup));
     }
 
     if (ConfirmDrain is null || !await ConfirmDrain(dialog)) {

@@ -7,19 +7,21 @@ using MaksIT.ClusterConsole.UI.Controls.Footer;
 namespace MaksIT.ClusterConsole.UI.ViewModels;
 
 public partial class AiSettingsViewModel : ObservableObject {
-  private readonly Action<bool, bool, string, string, int> _apply;
+  private readonly Action<bool, bool, string, string, string, int> _apply;
 
   public AiSettingsViewModel(
     bool enabled,
     bool agent,
     string endpoint,
+    string proxyGroup,
     string model,
     int timeoutSeconds,
-    Action<bool, bool, string, string, int> apply) {
+    Action<bool, bool, string, string, string, int> apply) {
     _apply = apply;
     enabledChat = enabled;
     agentEnabled = enabled && agent;
     endpointText = endpoint;
+    proxyGroupText = proxyGroup;
     modelText = model;
     this.timeoutSeconds = timeoutSeconds;
     FooterItems = [
@@ -46,6 +48,9 @@ public partial class AiSettingsViewModel : ObservableObject {
   private string endpointText;
 
   [ObservableProperty]
+  private string proxyGroupText;
+
+  [ObservableProperty]
   private string modelText;
 
   [ObservableProperty]
@@ -62,7 +67,13 @@ public partial class AiSettingsViewModel : ObservableObject {
 
   [RelayCommand]
   private void Save() {
-    _apply(EnabledChat, EnabledChat && AgentEnabled, EndpointText, ModelText, TimeoutSeconds);
+    _apply(
+      EnabledChat,
+      EnabledChat && AgentEnabled,
+      EndpointText,
+      ProxyGroupText,
+      ModelText,
+      TimeoutSeconds);
     CloseRequested?.Invoke(true);
   }
 

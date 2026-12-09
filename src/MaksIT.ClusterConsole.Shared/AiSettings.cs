@@ -10,6 +10,12 @@ public sealed class AiSettings {
 
   public string Endpoint { get; set; } = ClusterChatService.DefaultEndpoint;
 
+  /// <summary>
+  /// MaksIT Ollama Proxy workload group sent as X-MaksIT-Proxy-Group.
+  /// Leave empty for raw local Ollama. Required for inference through the proxy.
+  /// </summary>
+  public string ProxyGroup { get; set; } = "";
+
   public string Model { get; set; } = ClusterChatService.DefaultModel;
 
   public int TimeoutSeconds { get; set; } = ClusterChatService.DefaultTimeoutSeconds;
@@ -17,6 +23,8 @@ public sealed class AiSettings {
   public void Ensure() {
     if (string.IsNullOrWhiteSpace(Endpoint))
       Endpoint = ClusterChatService.DefaultEndpoint;
+
+    ProxyGroup = string.IsNullOrWhiteSpace(ProxyGroup) ? "" : ProxyGroup.Trim();
 
     if (string.IsNullOrWhiteSpace(Model))
       Model = ClusterChatService.DefaultModel;

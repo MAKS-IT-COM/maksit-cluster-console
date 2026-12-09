@@ -428,16 +428,24 @@ public partial class MainViewModel : ObservableObject, IDisposable {
       cfg.Ai.Enabled,
       cfg.Ai.AgentEnabled,
       cfg.Ai.Endpoint,
+      cfg.Ai.ProxyGroup,
       cfg.Ai.Model,
       cfg.Ai.TimeoutSeconds,
       ApplyAiSettings);
   }
 
-  private void ApplyAiSettings(bool enabled, bool agent, string endpoint, string model, int timeoutSeconds) {
+  private void ApplyAiSettings(
+    bool enabled,
+    bool agent,
+    string endpoint,
+    string proxyGroup,
+    string model,
+    int timeoutSeconds) {
     var cfg = _configuration.Current;
     cfg.Ai.Enabled = enabled;
     cfg.Ai.AgentEnabled = enabled && agent;
     cfg.Ai.Endpoint = endpoint;
+    cfg.Ai.ProxyGroup = proxyGroup;
     cfg.Ai.Model = model;
     cfg.Ai.TimeoutSeconds = timeoutSeconds;
     cfg.EnsureDefaults();

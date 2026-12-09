@@ -6,26 +6,30 @@
         x:DataType="vm:AiSettingsViewModel"
         Title="AI"
         Icon="/Assets/icon.ico"
-        Width="480"
+        Width="520"
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
   <StackPanel Margin="16" Spacing="10">
-    <TextBlock Text="Local Ollama" FontSize="18" FontWeight="SemiBold" />
+    <TextBlock Text="Ollama" FontSize="18" FontWeight="SemiBold" />
     <TextBlock Classes="hint" TextWrapping="Wrap"
-               Text="Chat stays on this machine and talks to a local Ollama server. Any GPU is fine. Repairs work best with qwen3:14b or larger (qwen3:32b, qwen3-coder:30b)." />
+               Text="Chat talks to Ollama on this machine, or to MaksIT Ollama Proxy (load balancer). For the proxy, set Endpoint to the proxy URL (for example http://172.17.0.19:8080) and Proxy group to a workload group such as secret-history-chat. Leave Proxy group empty for local Ollama. Repairs work best with a larger chat model (qwen3:14b+, or the proxy allowlisted chat tag)." />
     <CheckBox Content="Enable chat" IsChecked="{Binding EnabledChat}" />
     <CheckBox Content="Allow the assistant to change the cluster"
               IsChecked="{Binding AgentEnabled}"
               IsEnabled="{Binding EnabledChat}" />
-    <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+    <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
       <TextBlock Text="Endpoint" Classes="hint" VerticalAlignment="Center" />
       <TextBox Grid.Column="1" Text="{Binding EndpointText}" />
-      <TextBlock Grid.Row="1" Text="Model" Classes="hint" VerticalAlignment="Center" />
-      <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ModelText}" />
-      <TextBlock Grid.Row="2" Text="Timeout" Classes="hint" VerticalAlignment="Center" />
-      <NumericUpDown Grid.Row="2"
+      <TextBlock Grid.Row="1" Text="Proxy group" Classes="hint" VerticalAlignment="Center"
+                 ToolTip.Tip="Sent as X-MaksIT-Proxy-Group. Required for chat through MaksIT Ollama Proxy." />
+      <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ProxyGroupText}"
+               PlaceholderText="empty = local Ollama" />
+      <TextBlock Grid.Row="2" Text="Model" Classes="hint" VerticalAlignment="Center" />
+      <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ModelText}" />
+      <TextBlock Grid.Row="3" Text="Timeout" Classes="hint" VerticalAlignment="Center" />
+      <NumericUpDown Grid.Row="3"
                      Grid.Column="1"
                      Value="{Binding TimeoutSeconds}"
                      Minimum="5"

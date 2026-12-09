@@ -14,9 +14,12 @@ public sealed class OllamaChatClient(HttpClient http) : IOllamaChatClient {
 
   public async Task<Result<IReadOnlyList<string>>> ListModelsAsync(
     string endpoint,
+    string? proxyGroup = null,
     CancellationToken cancellationToken = default) {
     try {
-      var response = await http.GetAsync(Combine(endpoint, "/api/tags"), cancellationToken).ConfigureAwait(false);
+      using var request = new HttpRequestMessage(HttpMethod.Get, Combine(endpoint, "/api/tags"));
+      AddProxyGroup(request, proxyGroup);
+      using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
       var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
       if (!response.IsSuccessStatusCode)
@@ -42,13 +45,14 @@ public sealed class OllamaChatClient(HttpClient http) : IOllamaChatClient {
   public async Task<Result<OllamaChatResponse>> ChatAsync(
     string endpoint,
     OllamaChatRequest request,
+    string? proxyGroup = null,
     CancellationToken cancellationToken = default) {
     try {
-      using var response = await http.PostAsJsonAsync(
-        Combine(endpoint, "/api/chat"),
-        request,
-        JsonOptions,
-        cancellationToken).ConfigureAwait(false);
+      using var message = new HttpRequestMessage(HttpMethod.Post, Combine(endpoint, "/api/chat")) {
+        Content = JsonContent.Create(request, options: JsonOptions)
+      };
+      AddProxyGroup(message, proxyGroup);
+      using var response = await http.SendAsync(message, cancellationToken).ConfigureAwait(false);
       var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
       if (!response.IsSuccessStatusCode)
@@ -72,6 +76,13 @@ public sealed class OllamaChatClient(HttpClient http) : IOllamaChatClient {
     }
   }
 
+  private static void AddProxyGroup(HttpRequestMessage request, string? proxyGroup) {
+    if (string.IsNullOrWhiteSpace(proxyGroup))
+      return;
+
+    request.Headers.TryAddWithoutValidation(OllamaProxyHeaders.Group, proxyGroup.Trim());
+  }
+
   private static string Combine(string endpoint, string path) {
     var root = string.IsNullOrWhiteSpace(endpoint) ? "http://127.0.0.1:11434" : endpoint.TrimEnd('/');
 
@@ -79,7 +90,7 @@ public sealed class OllamaChatClient(HttpClient http) : IOllamaChatClient {
   }
 
   private static string OllamaUnavailable(string endpoint, Exception ex) =>
-    $"Cannot reach Ollama at {endpoint}. Start Ollama, then `ollama pull qwen3:8b`. {ex.Message}";
+    $"Cannot reach Ollama at {endpoint}. Start Ollama or point Endpoint at MaksIT Ollama Proxy, then check the model. {ex.Message}";
 
   private static string OllamaError(System.Net.HttpStatusCode status, string body) {
     if (string.IsNullOrWhiteSpace(body))

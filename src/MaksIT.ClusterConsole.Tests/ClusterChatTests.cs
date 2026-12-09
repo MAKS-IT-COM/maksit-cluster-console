@@ -255,6 +255,7 @@ public class ClusterChatTests {
     Assert.False(cfg.AiAgentEnabled);
     Assert.Equal(ClusterChatService.DefaultModel, cfg.OllamaModel);
     Assert.Equal(ClusterChatService.DefaultEndpoint, cfg.OllamaEndpoint);
+    Assert.Equal("", cfg.OllamaProxyGroup);
     Assert.Equal(ClusterChatService.DefaultTimeoutSeconds, cfg.OllamaTimeoutSeconds);
   }
 
@@ -287,12 +288,14 @@ public class ClusterChatTests {
 
     public Task<Result<IReadOnlyList<string>>> ListModelsAsync(
       string endpoint,
+      string? proxyGroup = null,
       CancellationToken cancellationToken = default) =>
       Task.FromResult(Result<IReadOnlyList<string>>.Ok((IReadOnlyList<string>)["qwen3:8b"]));
 
     public Task<Result<OllamaChatResponse>> ChatAsync(
       string endpoint,
       OllamaChatRequest request,
+      string? proxyGroup = null,
       CancellationToken cancellationToken = default) {
       Request = request;
 

@@ -4,6 +4,10 @@ Short notes shown in the app after an upgrade. The full history, including maint
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-03-09
+
+- Settings -> AI can point Chat at MaksIT Ollama Proxy: set Endpoint to the proxy URL and Proxy group to the workload group (sent as X-MaksIT-Proxy-Group). Leave Proxy group empty to keep using local Ollama.
+
 ## [0.9.3] - 2026-11-03
 
 - The mouse pointer is hidden while the bubbles screen saver is showing.

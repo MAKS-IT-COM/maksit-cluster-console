@@ -39,7 +39,7 @@ Name, Namespace, Age, Ready, Restarts, Status, and Node, plus CPU and Memory whe
 
 ## Chat
 
-Settings -> AI opens **Local Ollama**. **Enable chat** turns Chat on, on a resource and on the cluster overview. The endpoint and model are any local [Ollama](https://ollama.com) model you already pulled. The default model is `qwen3:8b`. Reading the cluster is enough with that model. Repairs work better with `qwen3:14b` or larger (`qwen3:32b`, `qwen3-coder:30b`). **Timeout** is how long one reply may run, in seconds. The default is 240.
+Settings -> AI opens **Ollama**. **Enable chat** turns Chat on, on a resource and on the cluster overview. **Endpoint** is local Ollama (`http://127.0.0.1:11434`) or MaksIT Ollama Proxy (for example `http://172.17.0.19:8080`). When using the proxy, set **Proxy group** (sent as `X-MaksIT-Proxy-Group`, e.g. `secret-history-chat`); leave it empty for local Ollama. The model is any local tag you pulled, or a proxy-allowlisted chat tag. The default model is `qwen3:8b`. Reading the cluster is enough with that model. Repairs work better with a larger chat model. **Timeout** is how long one reply may run, in seconds. The default is 240.
 
 ![AI settings](../assets/screenshots/ai-settings.png)
 

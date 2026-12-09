@@ -27,8 +27,10 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     CancellationToken cancellationToken = default,
     bool agent = false,
     Func<string, string, CancellationToken, Task<bool>>? approve = null,
-    int timeoutSeconds = DefaultTimeoutSeconds) {
-    var ready = await EnsureModelAsync(endpoint, model, cancellationToken, timeoutSeconds).ConfigureAwait(false);
+    int timeoutSeconds = DefaultTimeoutSeconds,
+    string? proxyGroup = null) {
+    var ready = await EnsureModelAsync(endpoint, model, cancellationToken, timeoutSeconds, proxyGroup)
+      .ConfigureAwait(false);
 
     if (!ready.IsSuccess)
       return new Result<string>(null, false, ready.Messages, ready.StatusCode);
@@ -54,7 +56,7 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
       var chat = await CallAsync(
         timeoutSeconds,
         cancellationToken,
-        token => ollama.ChatAsync(endpoint, request, token)).ConfigureAwait(false);
+        token => ollama.ChatAsync(endpoint, request, proxyGroup, token)).ConfigureAwait(false);
 
       if (!chat.IsSuccess || chat.Value?.Message is null)
         return chat.IsSuccess
@@ -114,7 +116,7 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
       Content = "Stop calling tools. Answer the original question from the tool results above. Say what is healthy, what is failing, and whether a change was applied."
     });
 
-    return await ConcludeAsync(endpoint, model, messages, agent, status, cancellationToken, timeoutSeconds)
+    return await ConcludeAsync(endpoint, model, messages, agent, status, cancellationToken, timeoutSeconds, proxyGroup)
       .ConfigureAwait(false);
   }
 
@@ -123,8 +125,10 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     string model,
     string plan,
     CancellationToken cancellationToken = default,
-    int timeoutSeconds = DefaultTimeoutSeconds) {
-    var ready = await EnsureModelAsync(endpoint, model, cancellationToken, timeoutSeconds).ConfigureAwait(false);
+    int timeoutSeconds = DefaultTimeoutSeconds,
+    string? proxyGroup = null) {
+    var ready = await EnsureModelAsync(endpoint, model, cancellationToken, timeoutSeconds, proxyGroup)
+      .ConfigureAwait(false);
 
     if (!ready.IsSuccess)
       return new Result<string>(null, false, ready.Messages, ready.StatusCode);
@@ -143,7 +147,7 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     var chat = await CallAsync(
       timeoutSeconds,
       cancellationToken,
-      token => ollama.ChatAsync(endpoint, request, token)).ConfigureAwait(false);
+      token => ollama.ChatAsync(endpoint, request, proxyGroup, token)).ConfigureAwait(false);
 
     if (!chat.IsSuccess || chat.Value?.Message is null)
       return chat.IsSuccess
@@ -164,7 +168,8 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     bool agent,
     Action<string>? status,
     CancellationToken cancellationToken,
-    int timeoutSeconds) {
+    int timeoutSeconds,
+    string? proxyGroup) {
     status?.Invoke("Processing");
     var request = new OllamaChatRequest {
       Model = model,
@@ -177,7 +182,7 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     var chat = await CallAsync(
       timeoutSeconds,
       cancellationToken,
-      token => ollama.ChatAsync(endpoint, request, token)).ConfigureAwait(false);
+      token => ollama.ChatAsync(endpoint, request, proxyGroup, token)).ConfigureAwait(false);
 
     if (!chat.IsSuccess || chat.Value?.Message is null)
       return chat.IsSuccess
@@ -195,11 +200,12 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
     string endpoint,
     string model,
     CancellationToken cancellationToken = default,
-    int timeoutSeconds = DefaultTimeoutSeconds) {
+    int timeoutSeconds = DefaultTimeoutSeconds,
+    string? proxyGroup = null) {
     var listed = await CallAsync(
       timeoutSeconds,
       cancellationToken,
-      token => ollama.ListModelsAsync(endpoint, token)).ConfigureAwait(false);
+      token => ollama.ListModelsAsync(endpoint, proxyGroup, token)).ConfigureAwait(false);
 
     if (!listed.IsSuccess)
       return listed.ToResult();
@@ -210,6 +216,12 @@ public sealed class ClusterChatService(IOllamaChatClient ollama, ClusterWorkspac
       return Result.Ok();
 
     var available = names.Count == 0 ? "(none)" : string.Join(", ", names.Take(12));
+
+    if (!string.IsNullOrWhiteSpace(proxyGroup)) {
+      return Result.NotFound(
+        $"Ollama proxy does not expose '{model}' for group '{proxyGroup.Trim()}'. "
+        + $"Use a model allowlisted on that group's backends. Visible: {available}.");
+    }
 
     return Result.NotFound(
       $"Ollama is running, but '{model}' is not pulled. Run `ollama pull {model}`. Installed: {available}.");

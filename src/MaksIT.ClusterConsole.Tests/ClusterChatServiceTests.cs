@@ -318,6 +318,7 @@ public class ClusterChatServiceTests {
 
     public Task<Result<IReadOnlyList<string>>> ListModelsAsync(
       string endpoint,
+      string? proxyGroup = null,
       CancellationToken cancellationToken = default) {
       if (HonorCallerCancel)
         cancellationToken.ThrowIfCancellationRequested();
@@ -328,6 +329,7 @@ public class ClusterChatServiceTests {
     public Task<Result<OllamaChatResponse>> ChatAsync(
       string endpoint,
       OllamaChatRequest request,
+      string? proxyGroup = null,
       CancellationToken cancellationToken = default) {
       Requests.Add(request);
 

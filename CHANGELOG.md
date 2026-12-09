@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-03-09
+
+### Added
+
+- Settings -> AI **Proxy group** (`OllamaProxyGroup`): optional `X-MaksIT-Proxy-Group` for MaksIT Ollama Proxy. Leave empty for local Ollama; set Endpoint to the proxy URL and a workload group (e.g. `secret-history-chat`) for the load balancer.
+
 ## [0.9.9] - 2026-12-09
 
 ### Changed

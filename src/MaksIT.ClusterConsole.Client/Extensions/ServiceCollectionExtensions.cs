@@ -5,7 +5,7 @@ using MaksIT.ClusterConsole.Client.Ollama;
 namespace MaksIT.ClusterConsole.Client.Extensions;
 
 /// <summary>
-/// Registers the local Ollama chat client used by the cluster assistant.
+/// Registers the Ollama chat client used by the cluster assistant (local Ollama or MaksIT Ollama Proxy).
 /// </summary>
 public static class ServiceCollectionExtensions {
   /// <summary>

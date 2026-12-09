@@ -11,6 +11,7 @@ public class OperatorSettingsTests {
       Enabled = false,
       AgentEnabled = true,
       Endpoint = " ",
+      ProxyGroup = "  secret-history-chat  ",
       Model = "",
       TimeoutSeconds = 1
     };
@@ -18,6 +19,7 @@ public class OperatorSettingsTests {
 
     Assert.False(settings.AgentEnabled);
     Assert.Equal(ClusterChatService.DefaultEndpoint, settings.Endpoint);
+    Assert.Equal("secret-history-chat", settings.ProxyGroup);
     Assert.Equal(ClusterChatService.DefaultModel, settings.Model);
     Assert.Equal(ClusterChatService.DefaultTimeoutSeconds, settings.TimeoutSeconds);
   }
