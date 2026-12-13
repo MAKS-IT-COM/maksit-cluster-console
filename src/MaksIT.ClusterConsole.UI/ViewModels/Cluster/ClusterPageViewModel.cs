@@ -286,6 +286,11 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
     && SelectedDescriptor?.Actions.CanVolumeDetach == true
     && ActionTargets.Any(row => LonghornVolume.CanDetach(row.Document));
 
+  public bool CanReleaseVolumeForCsi =>
+    HasSelectedRow
+    && SelectedDescriptor?.Actions.CanVolumeDetach == true
+    && ActionTargets.Any(row => LonghornAttachConflict.HasNonCsiTicket(row.RelatedLonghornAttachment));
+
   public bool CanScheduleBackup =>
     SelectedDescriptor?.Id == ResourceCatalog.LonghornVolumesId && ActionTargets.Count > 0;
 
@@ -1182,9 +1187,19 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
     }
 
     var maintenance = targets.Any(row => LonghornVolume.MaintenanceAttach(row.Document));
-    var notice = maintenance
-      ? "A ReadWriteMany volume can only be attached manually with the frontend disabled."
-      : "";
+    var notices = new List<string>();
+
+    if (maintenance)
+      notices.Add("A ReadWriteMany volume can only be attached manually with the frontend disabled.");
+
+    foreach (var row in targets) {
+      var warning = LonghornAttachConflict.AttachWorkloadWarning(row.Document, row.RelatedLonghornAttachment);
+
+      if (!string.IsNullOrWhiteSpace(warning) && !notices.Contains(warning, StringComparer.Ordinal))
+        notices.Add(warning);
+    }
+
+    var notice = string.Join(Environment.NewLine, notices);
     var dialog = new LonghornAttachViewModel(targets.Select(row => row.Name).ToList(), nodes, maintenance, notice);
 
     if (ConfirmLonghornAttach is null || !await ConfirmLonghornAttach(dialog)) {
@@ -1240,6 +1255,40 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
       row => _workspace.Session.DetachLonghornVolumeAsync(row.Name, row.Namespace ?? "longhorn-system", force));
 
     _setStatus(outcome.Format("Detached.", $"Detached {outcome.Total} volumes."));
+    await RefreshRowsAsync();
+  }
+
+  [RelayCommand]
+  private async Task ReleaseVolumeForCsiAsync() {
+    if (_workspace.Session is null)
+      return;
+
+    var targets = ActionTargets
+      .Where(row => LonghornAttachConflict.HasNonCsiTicket(row.RelatedLonghornAttachment))
+      .ToList();
+
+    if (targets.Count == 0) {
+      _setStatus("No longhorn-ui / longhorn-api tickets to clear on the selected volumes.");
+
+      return;
+    }
+
+    var dialog = new LonghornDetachViewModel(
+      targets.Select(row => row.Name).ToList(),
+      "Clears stale UI/API attachment tickets so CSI can move the volume to the pod's node.",
+      releaseForCsi: true);
+
+    if (ConfirmLonghornDetach is null || !await ConfirmLonghornDetach(dialog)) {
+      _setStatus("Release for CSI cancelled.");
+
+      return;
+    }
+
+    var outcome = await ResourceActionBatch.RunAsync(
+      targets,
+      row => _workspace.Session.ReleaseLonghornVolumeForCsiAsync(row.Name, row.Namespace ?? "longhorn-system"));
+
+    _setStatus(outcome.Format("Released for CSI.", $"Released {outcome.Total} volumes for CSI."));
     await RefreshRowsAsync();
   }
 
@@ -2831,6 +2880,7 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
     OnPropertyChanged(nameof(CanAttach));
     OnPropertyChanged(nameof(CanAttachVolume));
     OnPropertyChanged(nameof(CanDetachVolume));
+    OnPropertyChanged(nameof(CanReleaseVolumeForCsi));
     OnPropertyChanged(nameof(CanScheduleBackup));
     OnPropertyChanged(nameof(CanCreateBackupJob));
     OnPropertyChanged(nameof(CanEditBackupJob));
@@ -3000,8 +3050,10 @@ public partial class ClusterPageViewModel : ObservableObject, IDisposable {
     if (ev.Type is not ("Added" or "Modified" or "Deleted"))
       return;
 
-    var row = ResourceRow.From(ev.Object, descriptor);
-    var index = _listedRows.FindIndex(item => item.Uid == row.Uid);
+    var previous = _listedRows.FirstOrDefault(item => item.Uid == JsonPath.Uid(ev.Object));
+    var attachment = previous?.RelatedLonghornAttachment;
+    var row = ResourceRow.From(ev.Object, descriptor, longhornAttachment: attachment);
+    var index = previous is null ? -1 : _listedRows.IndexOf(previous);
 
     if (ev.Type == "Deleted" || !ClusterWorkspace.Matches(row, Filter)) {
       if (index >= 0)

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-13
+
+### Added
+
+- Overview and chat diagnose Longhorn attach conflicts: a `longhorn-ui` / `longhorn-api` ticket holding a volume on one node while CSI or a pod needs another (`FailedAttachVolume` after a node move).
+- Longhorn Volumes footer **Release for CSI** clears non-CSI attachment tickets only. Chat tool `release_longhorn_volume_for_csi` does the same after approval.
+- Volume Node tips list attachment tickets (id, type, node, satisfied/pending). Attach warns when a Bound workload volume already has a CSI ticket.
+
 ## [0.9.10] - 2026-03-09
 
 ### Added

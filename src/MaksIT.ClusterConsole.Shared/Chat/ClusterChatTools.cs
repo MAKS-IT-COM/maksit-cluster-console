@@ -73,8 +73,14 @@ public sealed class ClusterChatTools(ClusterWorkspace workspace) {
         ("namespace", "Longhorn volume namespace. Defaults to longhorn-system.", false),
         ("force", "true to drop every attachment ticket, including a CSI ticket. Default false.", false))),
     Tool(
+      "release_longhorn_volume_for_csi",
+      "Clear longhorn-ui / longhorn-api attachment tickets on a Longhorn volume so CSI can attach it. Use when a volume is held on the wrong node by a UI/API ticket while a pod needs another node (FailedAttachVolume). Leaves CSI tickets alone.",
+      ObjectSchema(
+        ("name", "Longhorn volume name", true),
+        ("namespace", "Longhorn volume namespace. Defaults to longhorn-system.", false))),
+    Tool(
       "attach_longhorn_volume",
-      "Attach a detached Longhorn volume to a Ready Longhorn node. Detach a degraded leftover for the same PVC, or the volume this one was restored from, first. Do not delete the new volume.",
+      "Attach a detached Longhorn volume to a Ready Longhorn node. Detach a degraded leftover for the same PVC, or the volume this one was restored from, first. Do not delete the new volume. Prefer CSI for workload volumes; manual Attach adds a longhorn-ui ticket that can block failover.",
       ObjectSchema(
         ("name", "Longhorn volume name", true),
         ("node", "Ready Longhorn node name", true),
@@ -84,7 +90,7 @@ public sealed class ClusterChatTools(ClusterWorkspace workspace) {
 
   public static bool IsMutating(string name) =>
     name is "restart_workload" or "delete_pod" or "scale_workload" or "apply_manifest"
-      or "attach_longhorn_volume" or "detach_longhorn_volume";
+      or "attach_longhorn_volume" or "detach_longhorn_volume" or "release_longhorn_volume_for_csi";
 
   public static JsonObject? PrepareManifest(string yaml) {
     var document = YamlFormatter.ToJsonObject(yaml);
@@ -104,6 +110,7 @@ public sealed class ClusterChatTools(ClusterWorkspace workspace) {
       "scale_workload" => $"Scale {kind}/{resourceName}{where} to {Arg(args, "replicas") ?? "?"} replicas.",
       "apply_manifest" => DescribeManifest(args),
       "detach_longhorn_volume" => $"Detach Longhorn volume {resourceName}{where}.",
+      "release_longhorn_volume_for_csi" => $"Release Longhorn volume {resourceName}{where} for CSI.",
       "attach_longhorn_volume" => $"Attach Longhorn volume {resourceName}{where} to {Arg(args, "node") ?? "?"}.",
       _ => name
     };
@@ -159,6 +166,7 @@ public sealed class ClusterChatTools(ClusterWorkspace workspace) {
       "scale_workload" => await ScaleWorkloadAsync(args, context, cancellationToken).ConfigureAwait(false),
       "apply_manifest" => await ApplyManifestAsync(args, cancellationToken).ConfigureAwait(false),
       "detach_longhorn_volume" => await DetachLonghornAsync(args, cancellationToken).ConfigureAwait(false),
+      "release_longhorn_volume_for_csi" => await ReleaseLonghornForCsiAsync(args, cancellationToken).ConfigureAwait(false),
       "attach_longhorn_volume" => await AttachLonghornAsync(args, cancellationToken).ConfigureAwait(false),
       _ => $"Unknown tool '{name}'."
     };
@@ -444,6 +452,28 @@ public sealed class ClusterChatTools(ClusterWorkspace workspace) {
 
     return result.IsSuccess
       ? $"Detached Longhorn volume {name}."
+      : string.Join("; ", result.Messages);
+  }
+
+  private async Task<string> ReleaseLonghornForCsiAsync(JsonObject args, CancellationToken cancellationToken) {
+    if (workspace.Session is null)
+      return "Not connected.";
+
+    var name = Arg(args, "name");
+
+    if (string.IsNullOrWhiteSpace(name))
+      return "name is required.";
+
+    var ns = Arg(args, "namespace");
+
+    if (string.IsNullOrWhiteSpace(ns))
+      ns = "longhorn-system";
+
+    var result = await workspace.Session.ReleaseLonghornVolumeForCsiAsync(name, ns, cancellationToken)
+      .ConfigureAwait(false);
+
+    return result.IsSuccess
+      ? $"Released Longhorn volume {name} for CSI."
       : string.Join("; ", result.Messages);
   }
 

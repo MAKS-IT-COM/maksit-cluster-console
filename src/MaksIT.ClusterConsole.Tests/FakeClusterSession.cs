@@ -437,6 +437,12 @@ internal sealed class FakeClusterSession : IClusterSession {
     CancellationToken cancellationToken = default) =>
     Task.FromResult(Result.NotFound("unused"));
 
+  public Task<Result> ReleaseLonghornVolumeForCsiAsync(
+    string name,
+    string @namespace,
+    CancellationToken cancellationToken = default) =>
+    Task.FromResult(Result.NotFound("unused"));
+
   public Task<Result> PatchLonghornVolumeAsync(
     string name,
     string @namespace,

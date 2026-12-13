@@ -16,6 +16,8 @@ public sealed class ResourceRow : INotifyPropertyChanged {
 
   public required JsonObject Document { get; set; }
 
+  public JsonObject? RelatedLonghornAttachment { get; set; }
+
   public required IReadOnlyDictionary<string, string> Cells { get; set; }
 
   public IReadOnlyDictionary<string, string> CellTips { get; set; } =
@@ -110,6 +112,7 @@ public sealed class ResourceRow : INotifyPropertyChanged {
     Name = source.Name;
     Namespace = source.Namespace;
     Document = source.Document;
+    RelatedLonghornAttachment = source.RelatedLonghornAttachment;
     Cells = source.Cells;
     CellTips = source.CellTips;
 
@@ -131,7 +134,11 @@ public sealed class ResourceRow : INotifyPropertyChanged {
       OnPropertyChanged(nameof(CellTips));
   }
 
-  public static ResourceRow From(JsonObject item, ResourceDescriptor descriptor, ResourceMetrics? metrics = null) {
+  public static ResourceRow From(
+    JsonObject item,
+    ResourceDescriptor descriptor,
+    ResourceMetrics? metrics = null,
+    JsonObject? longhornAttachment = null) {
     var cells = new Dictionary<string, string>(StringComparer.Ordinal);
 
     foreach (var column in descriptor.Columns) {
@@ -149,9 +156,10 @@ public sealed class ResourceRow : INotifyPropertyChanged {
       Name = JsonPath.Name(item),
       Namespace = JsonPath.Namespace(item),
       Document = item,
+      RelatedLonghornAttachment = longhornAttachment,
       Cells = cells,
       CellTips = descriptor.Id switch {
-        ResourceCatalog.LonghornVolumesId => LonghornVolume.Tips(item),
+        ResourceCatalog.LonghornVolumesId => LonghornVolume.Tips(item, longhornAttachment),
         ResourceCatalog.LonghornBackupsId => LonghornBackup.Tips(item),
         _ => EmptyCellTips
       }

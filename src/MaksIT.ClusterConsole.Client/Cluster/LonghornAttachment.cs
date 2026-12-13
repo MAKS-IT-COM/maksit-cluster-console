@@ -73,6 +73,61 @@ internal static class LonghornAttachment {
     return tickets.Select(ticket => ticket.Key).ToList();
   }
 
+  public static IReadOnlyList<string> NonCsiTicketIds(JsonObject? attachment) {
+    if (attachment?["spec"]?["attachmentTickets"] is not JsonObject tickets)
+      return [];
+
+    var ids = new List<string>();
+
+    foreach (var pair in tickets) {
+      if (pair.Value is not JsonObject body)
+        continue;
+
+      var id = Text(body["id"]);
+
+      if (string.IsNullOrWhiteSpace(id))
+        id = pair.Key;
+
+      var type = Text(body["type"]);
+
+      if (IsCsiTicket(id, type))
+        continue;
+
+      if (!string.IsNullOrWhiteSpace(id))
+        ids.Add(id);
+    }
+
+    return ids.Distinct(StringComparer.Ordinal).ToList();
+  }
+
+  public static bool HasCsiTicket(JsonObject? attachment) {
+    if (attachment?["spec"]?["attachmentTickets"] is not JsonObject tickets)
+      return false;
+
+    foreach (var pair in tickets) {
+      if (pair.Value is not JsonObject body)
+        continue;
+
+      var id = Text(body["id"]);
+
+      if (string.IsNullOrWhiteSpace(id))
+        id = pair.Key;
+
+      if (IsCsiTicket(id, Text(body["type"])))
+        return true;
+    }
+
+    return false;
+  }
+
+  public static bool IsCsiTicket(string id, string type) {
+    if (type.Equals("csi-attacher", StringComparison.OrdinalIgnoreCase))
+      return true;
+
+    return id.StartsWith("csi-", StringComparison.OrdinalIgnoreCase)
+      || id.StartsWith("csi-attacher", StringComparison.OrdinalIgnoreCase);
+  }
+
   private static JsonObject Ticket(string nodeId, bool disableFrontend) =>
     new() {
       ["id"] = TicketId,
@@ -83,4 +138,9 @@ internal static class LonghornAttachment {
         ["lastAttachedBy"] = ""
       }
     };
+
+  private static string Text(JsonNode? node) =>
+    node is JsonValue value
+      ? value.TryGetValue<string>(out var text) ? text ?? string.Empty : value.ToString() ?? string.Empty
+      : node?.ToString() ?? string.Empty;
 }

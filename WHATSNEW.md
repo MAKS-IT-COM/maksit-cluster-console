@@ -4,6 +4,10 @@ Short notes shown in the app after an upgrade. The full history, including maint
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-13
+
+- Overview and chat call out a Longhorn volume held on the wrong node by a leftover `longhorn-ui` ticket while CSI needs another node. **Release for CSI** clears those UI/API tickets and leaves CSI alone. Volume Node tips list attachment tickets.
+
 ## [0.9.10] - 2026-03-09
 
 - Settings -> AI can point Chat at MaksIT Ollama Proxy: set Endpoint to the proxy URL and Proxy group to the workload group (sent as X-MaksIT-Proxy-Group). Leave Proxy group empty to keep using local Ollama.

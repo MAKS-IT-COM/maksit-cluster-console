@@ -106,6 +106,12 @@ public partial class ClusterPageViewModel {
     if (CanDetachVolume)
       items.Add(Action("Detach", DetachVolumeCommand, "Detach the volume from its node"));
 
+    if (CanReleaseVolumeForCsi)
+      items.Add(Action(
+        "Release for CSI",
+        ReleaseVolumeForCsiCommand,
+        "Clear longhorn-ui / longhorn-api tickets so Kubernetes can attach"));
+
     if (CanScheduleBackup)
       items.Add(Action("Schedule backup…", ScheduleBackupCommand, "Create or assign a periodic backup job"));
 

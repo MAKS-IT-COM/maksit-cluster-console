@@ -103,7 +103,9 @@ public class ClusterChatTests {
     Assert.Contains("restart_workload", prompt, StringComparison.Ordinal);
     Assert.Contains("apply_manifest", prompt, StringComparison.Ordinal);
     Assert.Contains("detach_longhorn_volume", prompt, StringComparison.Ordinal);
+    Assert.Contains("release_longhorn_volume_for_csi", prompt, StringComparison.Ordinal);
     Assert.Contains("attach the new volume", prompt, StringComparison.Ordinal);
+    Assert.Contains("attach conflict", prompt, StringComparison.Ordinal);
     Assert.Contains("continue and answer the original question", prompt, StringComparison.Ordinal);
   }
 
@@ -113,6 +115,7 @@ public class ClusterChatTests {
     Assert.DoesNotContain(tools.ReadOnlyDefinitions, tool => tool.Function.Name == "restart_workload");
     Assert.Contains(tools.AgentDefinitions, tool => tool.Function.Name == "restart_workload");
     Assert.Contains(tools.AgentDefinitions, tool => tool.Function.Name == "apply_manifest");
+    Assert.Contains(tools.AgentDefinitions, tool => tool.Function.Name == "release_longhorn_volume_for_csi");
   }
 
   [Fact]
@@ -564,6 +567,12 @@ public class ClusterChatTests {
       string name,
       string @namespace,
       bool force,
+      CancellationToken cancellationToken = default) =>
+      Unused<Result>();
+
+    public Task<Result> ReleaseLonghornVolumeForCsiAsync(
+      string name,
+      string @namespace,
       CancellationToken cancellationToken = default) =>
       Unused<Result>();
 

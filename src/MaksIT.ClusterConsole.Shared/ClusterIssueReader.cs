@@ -35,20 +35,26 @@ public static class ClusterIssueReader {
 
     IReadOnlyList<JsonObject> volumes = [];
     IReadOnlyList<JsonObject> replicas = [];
+    IReadOnlyList<JsonObject> attachments = [];
     var longhorn = longhornTask.Result;
 
     if (longhorn.IsSuccess && longhorn.Value) {
       var volumeRef = ResourceCatalog.Find(ResourceCatalog.LonghornVolumesId)!.ToRef();
       var replicaRef = new ResourceRef("longhorn.io", "v1beta2", "replicas", "Replica", true);
+      var attachmentRef = new ResourceRef("longhorn.io", "v1beta2", "volumeattachments", "VolumeAttachment", true);
       var volumeTask = session.ListAsync(volumeRef, Configuration.AllNamespaces, cancellationToken);
       var replicaTask = session.ListAsync(replicaRef, Configuration.AllNamespaces, cancellationToken);
-      await Task.WhenAll(volumeTask, replicaTask).ConfigureAwait(false);
+      var attachmentTask = session.ListAsync(attachmentRef, Configuration.AllNamespaces, cancellationToken);
+      await Task.WhenAll(volumeTask, replicaTask, attachmentTask).ConfigureAwait(false);
 
       if (volumeTask.Result.IsSuccess && volumeTask.Result.Value is not null)
         volumes = volumeTask.Result.Value;
 
       if (replicaTask.Result.IsSuccess && replicaTask.Result.Value is not null)
         replicas = replicaTask.Result.Value;
+
+      if (attachmentTask.Result.IsSuccess && attachmentTask.Result.Value is not null)
+        attachments = attachmentTask.Result.Value;
     }
 
     return Result<ClusterIssueSet>.Ok(ClusterIssues.Collect(
@@ -58,6 +64,7 @@ public static class ClusterIssueReader {
       services: services.IsSuccess ? services.Value : [],
       claims: claims.IsSuccess ? claims.Value : [],
       volumes: volumes,
-      replicas: replicas));
+      replicas: replicas,
+      attachments: attachments));
   }
 }

@@ -69,6 +69,49 @@ public sealed partial class ClusterSession {
       cancellationToken).ConfigureAwait(false);
   }
 
+  public async Task<Result> ReleaseLonghornVolumeForCsiAsync(
+    string name,
+    string @namespace,
+    CancellationToken cancellationToken = default) {
+    if (string.IsNullOrWhiteSpace(name))
+      return Result.BadRequest("Volume name is required.");
+
+    var ns = string.IsNullOrWhiteSpace(@namespace) ? "longhorn-system" : @namespace;
+    var existing = await GetAsync(LonghornAttachment.Attachment, name, ns, cancellationToken).ConfigureAwait(false);
+
+    if (!existing.IsSuccess) {
+      if (existing.StatusCode == HttpStatusCode.NotFound)
+        return Result.Ok();
+
+      return Fail(existing);
+    }
+
+    var ids = LonghornAttachment.NonCsiTicketIds(existing.Value);
+
+    if (ids.Count == 0)
+      return Result.Ok();
+
+    var cleared = await MergePatchAsync(
+      LonghornAttachment.Attachment,
+      name,
+      ns,
+      LonghornAttachment.ClearTickets(ids),
+      cancellationToken).ConfigureAwait(false);
+
+    if (!cleared.IsSuccess)
+      return cleared;
+
+    if (LonghornAttachment.HasCsiTicket(existing.Value))
+      return Result.Ok();
+
+    return await MergePatchAsync(
+      LonghornAttachment.Volume,
+      name,
+      ns,
+      LonghornAttachment.NodePatch(""),
+      cancellationToken).ConfigureAwait(false);
+  }
+
   public async Task<Result> PatchLonghornVolumeAsync(
     string name,
     string @namespace,

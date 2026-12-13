@@ -207,6 +207,11 @@ public interface IClusterSession : IDisposable {
     bool force,
     CancellationToken cancellationToken = default);
 
+  Task<Result> ReleaseLonghornVolumeForCsiAsync(
+    string name,
+    string @namespace,
+    CancellationToken cancellationToken = default);
+
   Task<Result> PatchLonghornVolumeAsync(
     string name,
     string @namespace,

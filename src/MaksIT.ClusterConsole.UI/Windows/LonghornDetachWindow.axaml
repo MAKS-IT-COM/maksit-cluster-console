@@ -4,7 +4,7 @@
         xmlns:vm="using:MaksIT.ClusterConsole.UI.ViewModels.Cluster"
         x:Class="MaksIT.ClusterConsole.UI.Windows.LonghornDetachWindow"
         x:DataType="vm:LonghornDetachViewModel"
-        Title="Detach volume"
+        Title="{Binding Title}"
         Icon="/Assets/icon.ico"
         Width="560"
         Height="380"
@@ -14,7 +14,7 @@
         ShowInTaskbar="False">
   <DockPanel Margin="16">
     <TextBlock DockPanel.Dock="Top"
-               Text="Detach volume"
+               Text="{Binding Heading}"
                FontSize="18"
                FontWeight="SemiBold"
                Margin="0,0,0,8" />
@@ -33,10 +33,11 @@
                          Margin="0,12,0,0" />
     <StackPanel Spacing="8">
       <CheckBox Content="Force detach"
-                IsChecked="{Binding ForceDetach}" />
+                IsChecked="{Binding ForceDetach}"
+                IsVisible="{Binding ShowForceDetach}" />
       <TextBlock Classes="hint"
                  TextWrapping="Wrap"
-                 Text="Force drops every attachment ticket, including one Kubernetes created. Use it when a degraded leftover stays attached after a normal detach." />
+                 Text="{Binding Hint}" />
     </StackPanel>
   </DockPanel>
 </Window>

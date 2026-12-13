@@ -26,7 +26,7 @@ public static class LonghornVolume {
       _ => ""
     };
 
-  public static IReadOnlyDictionary<string, string> Tips(JsonObject? item) {
+  public static IReadOnlyDictionary<string, string> Tips(JsonObject? item, JsonObject? attachment = null) {
     var tips = new Dictionary<string, string>(StringComparer.Ordinal);
     var pv = PvTip(item);
 
@@ -39,10 +39,19 @@ public static class LonghornVolume {
         || robustness.Equals("faulted", StringComparison.OrdinalIgnoreCase))
       tips["State"] = "Robustness: " + robustness + ". A replica is not healthy.";
 
+    var nodeLines = new List<string>();
     var workloads = Workloads(item);
 
     if (workloads.Length > 0)
-      tips["Node"] = "Workloads: " + workloads;
+      nodeLines.Add("Workloads: " + workloads);
+
+    var tickets = LonghornAttachConflict.TicketTip(attachment);
+
+    if (tickets.Length > 0)
+      nodeLines.Add(tickets);
+
+    if (nodeLines.Count > 0)
+      tips["Node"] = string.Join('\n', nodeLines);
 
     return tips;
   }

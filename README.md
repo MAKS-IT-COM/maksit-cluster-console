@@ -1,7 +1,7 @@
 # MaksIT.ClusterConsole
 
-![Line Coverage](https://img.shields.io/badge/Line%20Coverage-64.7%25-green)
-![Branch Coverage](https://img.shields.io/badge/Branch%20Coverage-54.6%25-yellowgreen)
+![Line Coverage](https://img.shields.io/badge/Line%20Coverage-64.5%25-green)
+![Branch Coverage](https://img.shields.io/badge/Branch%20Coverage-54.3%25-yellowgreen)
 ![Method Coverage](https://img.shields.io/badge/Method%20Coverage-73.5%25-green)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE.md)

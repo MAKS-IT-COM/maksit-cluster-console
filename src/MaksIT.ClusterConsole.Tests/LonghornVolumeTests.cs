@@ -203,6 +203,116 @@ public class LonghornVolumeTests {
     Assert.Equal("{\"spec\":{\"nodeID\":\"\"}}", LonghornAttachment.NodePatch(""));
   }
 
+  [Fact]
+  public void Ui_ticket_on_wrong_node_is_an_attach_conflict() {
+    var now = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+    var volume = Volume("""
+      {
+        "metadata": { "name": "pvc-a9babf4e-acec-490a-8332-70524fc3a461", "namespace": "longhorn-system", "uid": "vol-1", "creationTimestamp": "2026-01-01T00:00:00Z" },
+        "status": {
+          "state": "attached",
+          "robustness": "healthy",
+          "currentNodeID": "k3ssrv0002",
+          "kubernetesStatus": {
+            "namespace": "maksit-reactredux",
+            "pvcName": "data-maksit-reactredux-s3-2",
+            "workloadsStatus": [ { "podName": "maksit-reactredux-s3-2" } ]
+          }
+        }
+      }
+      """);
+    var attachment = Volume("""
+      {
+        "metadata": { "name": "pvc-a9babf4e-acec-490a-8332-70524fc3a461", "namespace": "longhorn-system" },
+        "spec": {
+          "volume": "pvc-a9babf4e-acec-490a-8332-70524fc3a461",
+          "attachmentTickets": {
+            "csi-attacher-abc": {
+              "id": "csi-attacher-abc",
+              "type": "csi-attacher",
+              "nodeID": "k3ssrv0001"
+            },
+            "longhorn-ui": {
+              "id": "longhorn-ui",
+              "type": "longhorn-api",
+              "nodeID": "k3ssrv0002"
+            }
+          }
+        },
+        "status": {
+          "attachmentTicketStatuses": {
+            "csi-attacher-abc": { "satisfied": false },
+            "longhorn-ui": { "satisfied": true }
+          }
+        }
+      }
+      """);
+    var pod = Volume("""
+      {
+        "metadata": { "name": "maksit-reactredux-s3-2", "namespace": "maksit-reactredux", "uid": "pod-1" },
+        "spec": {
+          "nodeName": "k3ssrv0001",
+          "volumes": [ { "name": "data", "persistentVolumeClaim": { "claimName": "data-maksit-reactredux-s3-2" } } ]
+        },
+        "status": { "phase": "Pending" }
+      }
+      """);
+
+    var issues = LonghornAttachConflict.Issues([volume], [attachment], [pod], utcNow: now);
+
+    Assert.Single(issues);
+    Assert.Equal("Error", issues[0].Severity);
+    Assert.Contains("k3ssrv0002", issues[0].Message, StringComparison.Ordinal);
+    Assert.Contains("k3ssrv0001", issues[0].Message, StringComparison.Ordinal);
+    Assert.Contains("Release for CSI", issues[0].Message, StringComparison.Ordinal);
+    Assert.Contains("longhorn-ui", issues[0].Message, StringComparison.Ordinal);
+
+    var tip = LonghornVolume.Tips(volume, attachment)["Node"];
+    Assert.Contains("Attachment tickets:", tip, StringComparison.Ordinal);
+    Assert.Contains("longhorn-ui", tip, StringComparison.Ordinal);
+    Assert.Contains("csi-attacher-abc", tip, StringComparison.Ordinal);
+    Assert.Contains("satisfied", tip, StringComparison.Ordinal);
+    Assert.Contains("pending", tip, StringComparison.Ordinal);
+
+    Assert.Equal(["longhorn-ui"], LonghornAttachment.NonCsiTicketIds(attachment));
+    Assert.True(LonghornAttachment.HasCsiTicket(attachment));
+    var release = LonghornAttachment.ClearTickets(LonghornAttachment.NonCsiTicketIds(attachment));
+    Assert.Contains("\"longhorn-ui\":null", release, StringComparison.Ordinal);
+    Assert.DoesNotContain("\"csi-attacher-abc\":null", release, StringComparison.Ordinal);
+
+    Assert.Contains(
+      "Manual Attach adds a longhorn-ui ticket",
+      LonghornAttachConflict.AttachWorkloadWarning(volume, attachment),
+      StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Matched_ui_and_csi_nodes_are_not_an_attach_conflict() {
+    var volume = Volume("""
+      {
+        "metadata": { "name": "pvc-ok", "namespace": "longhorn-system", "uid": "vol-ok", "creationTimestamp": "2026-01-01T00:00:00Z" },
+        "status": {
+          "state": "attached",
+          "currentNodeID": "node-a",
+          "kubernetesStatus": { "namespace": "apps", "pvcName": "data" }
+        }
+      }
+      """);
+    var attachment = Volume("""
+      {
+        "metadata": { "name": "pvc-ok" },
+        "spec": {
+          "attachmentTickets": {
+            "csi-1": { "id": "csi-1", "type": "csi-attacher", "nodeID": "node-a" },
+            "longhorn-ui": { "id": "longhorn-ui", "type": "longhorn-api", "nodeID": "node-a" }
+          }
+        }
+      }
+      """);
+
+    Assert.Empty(LonghornAttachConflict.Issues([volume], [attachment], []));
+  }
+
   private static JsonObject Volume(string json) =>
     JsonNode.Parse(json) as JsonObject ?? throw new InvalidOperationException("expected object");
 }

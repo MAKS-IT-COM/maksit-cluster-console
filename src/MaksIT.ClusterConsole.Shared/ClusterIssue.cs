@@ -44,9 +44,12 @@ public static class ClusterIssues {
     IEnumerable<JsonObject>? services = null,
     IEnumerable<JsonObject>? claims = null,
     IEnumerable<JsonObject>? volumes = null,
-    IEnumerable<JsonObject>? replicas = null) {
+    IEnumerable<JsonObject>? replicas = null,
+    IEnumerable<JsonObject>? attachments = null) {
     var now = utcNow ?? DateTimeOffset.UtcNow;
-    var podByUid = pods
+    var podList = pods as IList<JsonObject> ?? pods.ToList();
+    var eventList = events as IList<JsonObject> ?? events.ToList();
+    var podByUid = podList
       .Select(p => (Uid: JsonPath.Uid(p), Pod: p))
       .Where(p => !string.IsNullOrWhiteSpace(p.Uid))
       .ToDictionary(p => p.Uid, p => p.Pod, StringComparer.Ordinal);
@@ -70,7 +73,14 @@ public static class ClusterIssues {
         warnings.Add(issue);
     }
 
-    foreach (var issue in EventIssues(events, podByUid, now)) {
+    foreach (var issue in LonghornAttachConflict.Issues(volumes ?? [], attachments ?? [], podList, eventList, now)) {
+      if (issue.Severity == "Error")
+        errors.Add(issue);
+      else
+        warnings.Add(issue);
+    }
+
+    foreach (var issue in EventIssues(eventList, podByUid, now)) {
       if (issue.Severity == "Error")
         errors.Add(issue);
       else

@@ -104,6 +104,22 @@ public sealed partial class ClusterWorkspace {
         metrics = metricsResult.Value;
     }
 
+    IReadOnlyDictionary<string, JsonObject>? longhornAttachments = null;
+
+    if (descriptor.Id == ResourceCatalog.LonghornVolumesId) {
+      var attachmentRef = new ResourceRef("longhorn.io", "v1beta2", "volumeattachments", "VolumeAttachment", true);
+      var attachments = await _session.ListAsync(attachmentRef, Configuration.AllNamespaces, cancellationToken)
+        .ConfigureAwait(false);
+
+      if (attachments.IsSuccess && attachments.Value is not null) {
+        longhornAttachments = attachments.Value
+          .Select(item => (Name: JsonPath.Name(item), Item: item))
+          .Where(pair => !string.IsNullOrWhiteSpace(pair.Name))
+          .GroupBy(pair => pair.Name, StringComparer.Ordinal)
+          .ToDictionary(group => group.Key, group => group.First().Item, StringComparer.Ordinal);
+      }
+    }
+
     var rows = (listed.Value ?? [])
       .Select(item => {
         ResourceMetrics? m = null;
@@ -115,7 +131,10 @@ public sealed partial class ClusterWorkspace {
           metrics.TryGetValue(key, out m);
         }
 
-        return ResourceRow.From(item, descriptor, m);
+        JsonObject? attachment = null;
+        longhornAttachments?.TryGetValue(JsonPath.Name(item), out attachment);
+
+        return ResourceRow.From(item, descriptor, m, attachment);
       })
       .Where(row => Matches(row, filter))
       .ToList();
